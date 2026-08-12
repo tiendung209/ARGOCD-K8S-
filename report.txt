@@ -1,0 +1,120 @@
+Tên image:arrgocddemo
+Mô tả:ứng dụng web chạy trên nginx
+
+GIẢI THÍCH CHI TIẾT CÁC FILE MANIFEST
+--deployment.yaml:
+        - apiVersion: apps/v1
+        Phiên bản API của Kubernetes để tạo Deployment.
+ 
+        - kind: Deployment
+        Loại tài nguyên K8s là Deployment (quản lý bản sao Pod).
+        
+        - metadata.name: mini-webapp-deployment
+        Tên của Deployment, dùng để tham chiếu trong các lệnh kubectl.
+        
+        - metadata.labels: app: mini-webapp, environment: production
+        Nhãn (labels) để dễ dàng tìm kiếm và phân loại tài nguyên.
+        
+        - spec.replicas: 2
+        Số lượng bản sao (Pod) được duy trì. Nếu Pod bị crash hoặc xóa, K8s 
+        tự động tạo lại để đạt đủ 2 bản sao. Tính sẵn sàng cao (High Availability).
+        
+        - spec.selector.matchLabels: app: mini-webapp
+        Dùng để quản lý các Pod có gắn label "app: mini-webapp" trong template.
+        
+        - spec.template.metadata.labels: app: mini-webapp
+        Gắn nhãn cho mỗi Pod được tạo ra, để Service và Ingress có thể tìm thấy.
+        
+        - spec.template.spec.containers[0].name: webapp-container
+        Tên của container bên trong Pod.
+
+--service.yaml
+        - apiVersion: v1
+        Phiên bản API của Kubernetes cho Service.
+        
+        - kind: Service
+        Loại tài nguyên K8s để cung cấp endpoint ổn định cho các Pod.
+        
+        - metadata.name: mini-webapp-service
+        Tên Service, dùng trong Ingress và khi gọi từ Pod khác (DNS: <svc-name>).
+        
+        - spec.type: ClusterIP
+        Loại Service chỉ cung cấp IP nội bộ trong cụm K8s (không expose ra ngoài).
+        - ClusterIP: chỉ truy cập được từ trong cluster
+        - NodePort: expose qua port cố định trên mỗi Node
+        - LoadBalancer: sử dụng external load balancer
+        - Ở đây dùng ClusterIP vì Ingress sẽ làm nhiệm vụ expose ra ngoài.
+        
+        - spec.selector: app: mini-webapp
+        Service sẽ tìm tất cả Pod có label "app: mini-webapp" và gửi traffic tới 
+        chúng. Selector này PHẢI khớp với label trong Deployment template!
+        
+        - spec.ports[0].name: http
+        Tên của port mapping này (tuỳ chọn nhưng nên đặt để dễ tham chiếu).
+        
+        - spec.ports[0].port: 80
+        Cổng của Service (mà client/Ingress dùng để kết nối).
+        
+        - spec.ports[0].targetPort: 80
+        Cổng của Pod/container sẽ nhận traffic (phải khớp với containerPort).
+        
+        - spec.ports[0].protocol: TCP
+        Giao thức: TCP (mặc định) hoặc UDP.
+
+--ingress.yaml
+        - apiVersion: networking.k8s.io/v1
+        Phiên bản API của Kubernetes cho Ingress (V1 là phiên bản ổn định).
+        
+        - kind: Ingress
+        Loại tài nguyên K8s để route HTTP/HTTPS từ bên ngoài vào Service nội bộ.
+        
+        - metadata.name: mini-webapp-ingress
+        Tên Ingress, dùng để tham chiếu và debug.
+        
+        - metadata.annotations:
+        nginx.ingress.kubernetes.io/rewrite-target: /
+        
+        Ghi chú cho NGINX Ingress Controller: nếu request đến path /api/hello, 
+        sau khi điều hướng tới backend, rewrite lại thành / (path gốc).
+        
+        - spec.ingressClassName: nginx
+        Chỉ định controller Ingress cần sử dụng (phải cài đặt sẵn trong cluster).
+        Ví dụ: nginx, ingress-gce, traefik, etc.
+
+
+--LUỒNG TRIỂN KHẢI
+
+DEVELOPER-->GIT/GITHUB-->GITHUB ACTION-->MANIFEST REPO-->ARGOCD-->K8S CLUSTER-->DEPLOYMENT-WEB--->REPLICASET-->PODWEB
+                                                                             -->DEPLOYMENT-API--->REPLICASET-->PODAPI
+                                                                             -->DEPLOYMENT-DATABASE--->REPLICASET-->PODDATABASE
+
+
+LUỒNG USER
+
+USER-->DOMAIN/SUBDOMAIN-->CLOUDFLARE-->K8S CLUSTER-->INGRESS-->SERVICEWEB(POD WEB1,PODWEB2,PODWEB3)
+                                                            -->SERVICEAPI(POD API1,POD API2,POD API3)
+                                                            -->SERVICEADMIN(POD AD1,POD AD2,POD AD3)
+
+5 LỖI 
+LỖI 1:IMAGE PULL back
+KIỂM TRA:kubectl describe pod <pod-name>
+LỖI 2: CrashLoopBackOff
+kiểm tra:
+  kubectl logs <pod-name>
+
+LỖI 3: Service không kết nối được tới Pod 
+kiểm tra:
+  kubectl get endpoints mini-webapp-service
+LỖI 4: Ingress trả về 404 Not Found hoặc 502 Bad Gateway
+    kiểm tra:
+  kubectl get ingress mini-webapp-ingress
+LỖI 5: Pod ở trạng thái Pending
+kiểm tra:
+  kubectl get pods
+
+
+  Synced (Đồng bộ): Cấu hình thực tế trên cụm Kubernetes trùng khớp hoàn toàn với các file manifest khai báo trong Git repository.
+
+OutOfSync (Lệch đồng bộ): Có sự khác biệt giữa Git và Cluster (ví dụ: vừa push commit mới lên Git nhưng chưa sync xuống K8s, hoặc ai đó sửa thủ công trực tiếp trên cluster bằng lệnh kubectl).
+
+Healthy (Khỏe mạnh): Tất cả các tài nguyên Kubernetes (Pod, Deployment, Service...) đã khởi chạy thành công, sẵn sàng hoạt động và xử lý traffic bình thường.

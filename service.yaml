@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: mini-webapp-service
+  namespace: default
+  labels:
+    app: mini-webapp
+spec:
+  type: ClusterIP
+  selector:
+    app: mini-webapp
+  ports:
+  - name: http
+    port: 80
+    targetPort: 80
+    protocol: TCP
+    
